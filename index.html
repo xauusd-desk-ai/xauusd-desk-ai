@@ -170,7 +170,7 @@
       <div class="feed-actions">
         <label style="display:flex;align-items:center;gap:6px;color:var(--muted);cursor:pointer;">
           <input type="checkbox" id="autoPollToggle" checked />
-          Auto-poll (60s)
+          Auto-poll (10s)
         </label>
         <button class="btn-ghost" id="fetchSpotBtn" type="button">Fetch Live Spot</button>
       </div>
@@ -226,7 +226,6 @@
     let currentSignals = {};
     let manualOverrideUntil = 0;
 
-    // Restore last known spot price if saved earlier
     const savedSpot = parseFloat(localStorage.getItem(LAST_SPOT_KEY) || "");
     if (!Number.isNaN(savedSpot) && savedSpot > 100) {
       document.getElementById("spotPrice").value = savedSpot.toFixed(2);
@@ -465,7 +464,6 @@
     }
 
     document.getElementById("spotPrice").addEventListener("input", () => {
-      // Pause auto-overwrite for 2 minutes when you manually type a spot price
       manualOverrideUntil = Date.now() + 120000;
       buildSignals();
     });
@@ -491,7 +489,7 @@
       if (document.getElementById("autoPollToggle").checked) {
         fetchLiveSpot(false);
       }
-    }, 60000);
+    }, 10000);
 
     if (window.TradingView) {
       new TradingView.widget({

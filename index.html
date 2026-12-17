@@ -1,1 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The XAUUSD Desk AI</title>
+  <style>
+    :root {
+      --bg: #07090e;
+      --panel: #0e131d;
+      --panel-2: #141b29;
+      --border: #232d42;
+      --gold: #eab308;
+      --gold-soft: rgba(234, 179, 8, 0.14);
+      --text: #f3f5f9;
+      --muted: #94a3b8;
+      --buy: #22c55e;
+      --buy-bg: rgba(34, 197, 94, 0.12);
+      --sell: #ef4444;
+      --sell-bg: rgba(239, 68, 68, 0.12);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.5;
+      padding: 16px;
+    }
+    .wrap { max-width: 1280px; margin: 0 auto; }
+    .topbar {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 12px; padding: 14px 18px; background: var(--panel);
+      border: 1px solid var(--border); border-radius: 12px; margin-bottom: 16px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-badge {
+      background: var(--gold-soft); color: var(--gold); border: 1px solid rgba(234,179,8,0.35);
+      font-weight: 700; font-size: 12px; padding: 4px 10px; border-radius: 999px; letter-spacing: 0.05em;
+    }
+    .brand h1 { font-size: 18px; font-weight: 700; }
+    .meta { display: flex; flex-wrap: wrap; gap: 10px; font-size: 13px; color: var(--muted); }
+    .pill { background: var(--panel-2); border: 1px solid var(--border); padding: 4px 10px; border-radius: 8px; }
+    .pill strong { color: var(--gold); }
 
+    .controls {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px; background: var(--panel); border: 1px solid var(--border);
+      border-radius: 12px; padding: 14px; margin-bottom: 16px;
+    }
+    .field label { display: block; font-size: 11px; text-transform: uppercase; color: var(--muted); margin-bottom: 5px; }
+    .field input, .field select {
+      width: 100%; background: var(--panel-2); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 14px;
+    }
+    .btn {
+      background: var(--gold); color: #090b10; border: none; border-radius: 8px;
+      padding: 9px 14px; font-weight: 700; font-size: 13px; cursor: pointer;
+    }
+    .btn:hover { filter: brightness(1.06); }
+    .btn-ghost {
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 7px 12px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .btn-ghost:hover { border-color: var(--gold); color: var(--gold); }
+
+    .grid-main { display: grid; grid-template-columns: 1.5fr 1fr; gap: 16px; margin-bottom: 16px; }
+    @media (max-width: 960px) { .grid-main { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 12px; padding: 16px;
+    }
+    .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    .card-title { font-size: 15px; font-weight: 700; }
+
+    .chart-box { height: 420px; width: 100%; border-radius: 8px; overflow: hidden; }
+
+    .signals { display: flex; flex-direction: column; gap: 14px; }
+    .signal-card {
+      background: var(--panel-2); border: 1px solid var(--border);
+      border-radius: 10px; padding: 14px;
+    }
+    .signal-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .tag { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 6px; text-transform: uppercase; }
+    .tag-buy { background: var(--buy-bg); color: var(--buy); border: 1px solid rgba(34,197,94,0.3); }
+    .tag-sell { background: var(--sell-bg); color: var(--sell); border: 1px solid rgba(239,68,68,0.3); }
+    .levels {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+      margin: 10px 0; font-size: 13px;
+    }
+    .lvl { background: var(--panel); border: 1px solid var(--border); padding: 8px; border-radius: 8px; }
+    .lvl span { display: block; font-size: 11px; color: var(--muted); }
+    .lvl strong { font-size: 14px; }
+    .advice { font-size: 12.5px; color: var(--muted); margin-bottom: 10px; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    .stats-row {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 10px; margin-bottom: 12px;
+    }
+    .stat { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
+    .stat span { display: block; font-size: 11px; color: var(--muted); }
+    .stat strong { font-size: 16px; color: var(--gold); }
+
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-size: 11px; text-transform: uppercase; }
+    .status-sel {
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 4px 6px; font-size: 12px;
+    }
+    .note-foot { margin-top: 12px; font-size: 12px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div class="brand">
+        <span class="brand-badge">XAUUSD DESK AI</span>
+        <h1>Gold Dual-Strategy Signal &amp; Risk Desk</h1>
+      </div>
+      <div class="meta">
+        <span class="pill">Session: <strong id="sessionLabel">Checking...</strong></span>
+        <span class="pill">Feed: <strong>OANDA:XAUUSD</strong></span>
+        <span class="pill">Risk / Trade: <strong id="riskAmtLabel">$25.00</strong></span>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="field">
+        <label for="spotPrice">Reference XAUUSD Spot ($)</label>
+        <input id="spotPrice" type="number" step="0.01" value="2650.00" />
+      </div>
+      <div class="field">
+        <label for="accountBal">Account Balance ($)</label>
+        <input id="accountBal" type="number" step="10" value="2500" />
+      </div>
+      <div class="field">
+        <label for="riskPct">Risk Per Trade (%)</label>
+        <input id="riskPct" type="number" step="0.1" value="1.0" />
+      </div>
+      <div class="field">
+        <label for="regimeSelect">Market Bias / Scenario</label>
+        <select id="regimeSelect">
+          <option value="bull">Bullish Liquidity Sweep (Buy Bias)</option>
+          <option value="bear">Bearish Supply Rejection (Sell Bias)</option>
+          <option value="split">Hedged / Counter-Trend Split</option>
+        </select>
+      </div>
+      <div class="field" style="display:flex;align-items:flex-end;">
+        <button class="btn" id="recalcBtn" style="width:100%;">Update Signals</button>
+      </div>
+    </div>
+
+    <div class="grid-main">
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">Live Chart — OANDA:XAUUSD</span>
+          <span style="font-size:12px;color:var(--muted);">1 pip = $0.10 on XAUUSD (10 pts = 1 pip)</span>
+        </div>
+        <div class="chart-box" id="tv_chart_container"></div>
+      </div>
+
+      <div class="signals">
+        <div class="signal-card" id="scalpCard"></div>
+        <div class="signal-card" id="swingCard"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Trade Log &amp; Performance Tracker</span>
+        <button class="btn-ghost" id="clearLogBtn">Clear Log</button>
+      </div>
+      <div class="stats-row" id="statsRow"></div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Type</th>
+              <th>Side</th>
+              <th>Entry</th>
+              <th>SL</th>
+              <th>TP</th>
+              <th>Lots</th>
+              <th>Outcome</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="logBody"></tbody>
+        </table>
+      </div>
+      <p class="note-foot">Rule-based signal desk for educational &amp; analytical support only; gold (XAUUSD) carries high volatility and slippage risk.</p>
+    </div>
+  </div>
+
+  <script src="https://s3.tradingview.com/tv.js"></script>
+  <script>
+    const STORAGE_KEY = "xauusd_desk_ai_trades_v1";
+    let trades = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+    let currentSignals = {};
+
+    function getSession() {
+      const h = new Date().getUTCHours();
+      if (h >= 12 && h < 16) return "London / NY Overlap (High Liquidity)";
+      if (h >= 7 && h < 16) return "London Session";
+      if (h >= 13 && h < 21) return "New York Session";
+      return "Asian Session (Watch Spreads)";
+    }
+
+    // Standard XAUUSD pip convention: $0.10 move = 1 pip ($1.00 = 10 pips)
+    // Standard 1.00 lot = ~$10 per pip ($1.00 per $0.10 move)
+    function calcLotSize(riskDollars, slPips) {
+      const raw = riskDollars / Math.max(slPips * 10, 1);
+      return Math.max(0.01, Math.min(5.0, Math.round(raw * 100) / 100));
+    }
+
+    function buildSignals() {
+      const spot = parseFloat(document.getElementById("spotPrice").value) || 2650;
+      const bal = parseFloat(document.getElementById("accountBal").value) || 2500;
+      const riskPct = parseFloat(document.getElementById("riskPct").value) || 1;
+      const regime = document.getElementById("regimeSelect").value;
+      const riskDollars = +(bal * (riskPct / 100)).toFixed(2);
+      document.getElementById("riskAmtLabel").textContent = "$" + riskDollars.toFixed(2);
+
+      // Scalp: min 50 pips ($5.00), SL 25 pips ($2.50) -> 1:2 R:R
+      const scalpSide = regime === "bear" ? "SELL" : "BUY";
+      const scalpSlPips = 25;
+      const scalpTpPips = 55; // >= 50 pips
+      const scalpEntry = +(spot + (scalpSide === "BUY" ? -0.4 : 0.4)).toFixed(2);
+      const scalpSl = +(scalpEntry + (scalpSide === "BUY" ? -(scalpSlPips * 0.1) : (scalpSlPips * 0.1))).toFixed(2);
+      const scalpTp = +(scalpEntry + (scalpSide === "BUY" ? (scalpTpPips * 0.1) : -(scalpTpPips * 0.1))).toFixed(2);
+      const scalpLots = calcLotSize(riskDollars, scalpSlPips);
+
+      // Swing / Long-hold setup: 100 pips ($10.00), SL 45 pips ($4.50) -> within 90-120 pips
+      const swingSide = regime === "split" ? (scalpSide === "BUY" ? "SELL" : "BUY") : scalpSide;
+      const swingSlPips = 45;
+      const swingTpPips = 105; // 90-120 pips target
+      const swingEntry = +(spot + (swingSide === "BUY" ? -1.2 : 1.2)).toFixed(2);
+      const swingSl = +(swingEntry + (swingSide === "BUY" ? -(swingSlPips * 0.1) : (swingSlPips * 0.1))).toFixed(2);
+      const swingTp = +(swingEntry + (swingSide === "BUY" ? (swingTpPips * 0.1) : -(swingTpPips * 0.1))).toFixed(2);
+      const swingLots = calcLotSize(riskDollars, swingSlPips);
+
+      currentSignals = {
+        scalp: {
+          type: "SCALP", side: scalpSide, entry: scalpEntry, sl: scalpSl, tp: scalpTp,
+          pips: scalpTpPips, slPips: scalpSlPips, lots: scalpLots, riskDollars, riskPct,
+          advice: scalpSide === "BUY"
+            ? "Look for M5/M15 pullback into discount zone; secure partials at +35 pips and trail SL."
+            : "Wait for rejection from local intraday supply; move SL to breakeven after +30 pips."
+        },
+        swing: {
+          type: "SWING", side: swingSide, entry: swingEntry, sl: swingSl, tp: swingTp,
+          pips: swingTpPips, slPips: swingSlPips, lots: swingLots, riskDollars, riskPct,
+          advice: "Higher-timeframe H1/H4 structure play targeting 90–120 pips; avoid holding full size into major USD news."
+        }
+      };
+
+      renderSignalCard("scalpCard", currentSignals.scalp, `Scalp Setup (${scalpTpPips} Pips Target · Min 50)`);
+      renderSignalCard("swingCard", currentSignals.swing, `Swing Setup (${swingTpPips} Pips Target · 90–120 Range)`);
+    }
+
+    function renderSignalCard(elId, sig, heading) {
+      const isBuy = sig.side === "BUY";
+      const badgeClass = isBuy ? "tag-buy" : "tag-sell";
+      document.getElementById(elId).innerHTML = `
+        <div class="signal-top">
+          <strong>${heading}</strong>
+          <span class="tag ${badgeClass}">${sig.side}</span>
+        </div>
+        <div class="levels">
+          <div class="lvl"><span>Entry</span><strong>${sig.entry.toFixed(2)}</strong></div>
+          <div class="lvl"><span>Stop Loss (${sig.slPips}p)</span><strong>${sig.sl.toFixed(2)}</strong></div>
+          <div class="lvl"><span>Target (+${sig.pips}p)</span><strong>${sig.tp.toFixed(2)}</strong></div>
+        </div>
+        <div class="advice">
+          <strong>Risk:</strong> $${sig.riskDollars.toFixed(2)} (${sig.riskPct}%) · <strong>Size:</strong> ${sig.lots.toFixed(2)} lots<br/>
+          ${sig.advice}
+        </div>
+        <div class="actions">
+          <button class="btn" onclick="logTrade('${sig.type.toLowerCase()}')">Log Trade</button>
+          <button class="btn-ghost" onclick="copySignal('${sig.type.toLowerCase()}', this)">Copy Signal</button>
+        </div>
+      `;
+    }
+
+    function copySignal(key, btn) {
+      const s = currentSignals[key];
+      const txt = `[XAUUSD DESK AI - ${s.type}] ${s.side} @ ${s.entry.toFixed(2)} | SL: ${s.sl.toFixed(2)} (${s.slPips}p) | TP: ${s.tp.toFixed(2)} (+${s.pips}p) | Lot: ${s.lots.toFixed(2)} | Risk: $${s.riskDollars.toFixed(2)} (${s.riskPct}%)`;
+      navigator.clipboard?.writeText(txt);
+      const old = btn.textContent;
+      btn.textContent = "Copied!";
+      setTimeout(() => (btn.textContent = old), 1200);
+    }
+
+    function logTrade(key) {
+      const s = currentSignals[key];
+      trades.unshift({
+        id: Date.now(),
+        type: s.type,
+        side: s.side,
+        entry: s.entry,
+        sl: s.sl,
+        tp: s.tp,
+        pips: s.pips,
+        slPips: s.slPips,
+        lots: s.lots,
+        outcome: "OPEN"
+      });
+      saveAndRenderLog();
+    }
+
+    function updateOutcome(id, val) {
+      trades = trades.map(t => (t.id === id ? { ...t, outcome: val } : t));
+      saveAndRenderLog();
+    }
+
+    function deleteTrade(id) {
+      trades = trades.filter(t => t.id !== id);
+      saveAndRenderLog();
+    }
+
+    function saveAndRenderLog() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(trades));
+      const closed = trades.filter(t => t.outcome === "WIN" || t.outcome === "LOSS");
+      const wins = closed.filter(t => t.outcome === "WIN").length;
+      const winRate = closed.length ? ((wins / closed.length) * 100).toFixed(1) + "%" : "—";
+      const netPips = trades.reduce((acc, t) => {
+        if (t.outcome === "WIN") return acc + t.pips;
+        if (t.outcome === "LOSS") return acc - t.slPips;
+        return acc;
+      }, 0);
+
+      document.getElementById("statsRow").innerHTML = `
+        <div class="stat"><span>Total Logged</span><strong>${trades.length}</strong></div>
+        <div class="stat"><span>Win Rate</span><strong>${winRate}</strong></div>
+        <div class="stat"><span>Closed Net Pips</span><strong>${netPips >= 0 ? "+" + netPips : netPips}</strong></div>
+      `;
+
+      const tbody = document.getElementById("logBody");
+      if (!trades.length) {
+        tbody.innerHTML = `<tr><td colspan="8" style="color:var(--muted);text-align:center;">No trades logged yet. Click "Log Trade" on any signal card.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = trades.map(t => `
+        <tr>
+          <td>${t.type}</td>
+          <td><span class="tag ${t.side === "BUY" ? "tag-buy" : "tag-sell"}">${t.side}</span></td>
+          <td>${t.entry.toFixed(2)}</td>
+          <td>${t.sl.toFixed(2)}</td>
+          <td>${t.tp.toFixed(2)}</td>
+          <td>${t.lots.toFixed(2)}</td>
+          <td>
+            <select class="status-sel" onchange="updateOutcome(${t.id}, this.value)">
+              <option value="OPEN" ${t.outcome === "OPEN" ? "selected" : ""}>OPEN</option>
+              <option value="WIN" ${t.outcome === "WIN" ? "selected" : ""}>WIN (+${t.pips}p)</option>
+              <option value="LOSS" ${t.outcome === "LOSS" ? "selected" : ""}>LOSS (-${t.slPips}p)</option>
+              <option value="BE" ${t.outcome === "BE" ? "selected" : ""}>BREAKEVEN</option>
+            </select>
+          </td>
+          <td><button class="btn-ghost" onclick="deleteTrade(${t.id})">Remove</button></td>
+        </tr>
+      `).join("");
+    }
+
+    document.getElementById("recalcBtn").addEventListener("click", buildSignals);
+    ["spotPrice", "accountBal", "riskPct", "regimeSelect"].forEach(id => {
+      document.getElementById(id).addEventListener("change", buildSignals);
+    });
+    document.getElementById("clearLogBtn").addEventListener("click", () => {
+      trades = [];
+      saveAndRenderLog();
+    });
+
+    document.getElementById("sessionLabel").textContent = getSession();
+    buildSignals();
+    saveAndRenderLog();
+
+    if (window.TradingView) {
+      new TradingView.widget({
+        container_id: "tv_chart_container",
+        autosize: true,
+        symbol: "OANDA:XAUUSD",
+        interval: "15",
+        timezone: "Asia/Kolkata",
+        theme: "dark",
+        style: "1",
+        locale: "en",
+        enable_publishing: false,
+        hide_side_toolbar: false,
+        allow_symbol_change: true
+      });
+    }
+  </script>
+</body>
+</html>

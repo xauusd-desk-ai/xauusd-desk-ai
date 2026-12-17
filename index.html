@@ -18,6 +18,7 @@
       --buy-bg: rgba(34, 197, 94, 0.12);
       --sell: #ef4444;
       --sell-bg: rgba(239, 68, 68, 0.12);
+      --warn: #f59e0b;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -44,9 +45,9 @@
     .pill strong { color: var(--gold); }
 
     .controls {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
       gap: 12px; background: var(--panel); border: 1px solid var(--border);
-      border-radius: 12px; padding: 14px; margin-bottom: 16px;
+      border-radius: 12px; padding: 14px; margin-bottom: 12px;
     }
     .field label { display: block; font-size: 11px; text-transform: uppercase; color: var(--muted); margin-bottom: 5px; }
     .field input, .field select {
@@ -63,6 +64,15 @@
       border-radius: 8px; padding: 7px 12px; font-size: 12px; font-weight: 600; cursor: pointer;
     }
     .btn-ghost:hover { border-color: var(--gold); color: var(--gold); }
+
+    .feed-bar {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 10px; background: var(--panel); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 14px; margin-bottom: 16px; font-size: 12.5px;
+    }
+    .feed-status { color: var(--muted); }
+    .feed-status strong { color: var(--text); }
+    .feed-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
     .grid-main { display: grid; grid-template-columns: 1.5fr 1fr; gap: 16px; margin-bottom: 16px; }
     @media (max-width: 960px) { .grid-main { grid-template-columns: 1fr; } }
@@ -130,7 +140,7 @@
     <div class="controls">
       <div class="field">
         <label for="spotPrice">Reference XAUUSD Spot ($)</label>
-        <input id="spotPrice" type="number" step="0.01" value="2650.00" />
+        <input id="spotPrice" type="number" step="0.01" value="3675.00" />
       </div>
       <div class="field">
         <label for="accountBal">Account Balance ($)</label>
@@ -153,6 +163,19 @@
       </div>
     </div>
 
+    <div class="feed-bar">
+      <div class="feed-status" id="feedStatus">
+        <strong>Spot Feed:</strong> Ready — using manual/saved reference price unless live API responds.
+      </div>
+      <div class="feed-actions">
+        <label style="display:flex;align-items:center;gap:6px;color:var(--muted);cursor:pointer;">
+          <input type="checkbox" id="autoPollToggle" checked />
+          Auto-poll (60s)
+        </label>
+        <button class="btn-ghost" id="fetchSpotBtn" type="button">Fetch Live Spot</button>
+      </div>
+    </div>
+
     <div class="grid-main">
       <div class="card">
         <div class="card-header">
@@ -171,7 +194,7 @@
     <div class="card">
       <div class="card-header">
         <span class="card-title">Trade Log &amp; Performance Tracker</span>
-        <button class="btn-ghost" id="clearLogBtn">Clear Log</button>
+        <button class="btn-ghost" id="clearLogBtn" type="button">Clear Log</button>
       </div>
       <div class="stats-row" id="statsRow"></div>
       <div style="overflow-x:auto;">
@@ -198,8 +221,16 @@
   <script src="https://s3.tradingview.com/tv.js"></script>
   <script>
     const STORAGE_KEY = "xauusd_desk_ai_trades_v1";
+    const LAST_SPOT_KEY = "xauusd_desk_ai_last_spot_v1";
     let trades = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
     let currentSignals = {};
+    let manualOverrideUntil = 0;
+
+    // Restore last known spot price if saved earlier
+    const savedSpot = parseFloat(localStorage.getItem(LAST_SPOT_KEY) || "");
+    if (!Number.isNaN(savedSpot) && savedSpot > 100) {
+      document.getElementById("spotPrice").value = savedSpot.toFixed(2);
+    }
 
     function getSession() {
       const h = new Date().getUTCHours();
@@ -209,34 +240,102 @@
       return "Asian Session (Watch Spreads)";
     }
 
-    // Standard XAUUSD pip convention: $0.10 move = 1 pip ($1.00 = 10 pips)
-    // Standard 1.00 lot = ~$10 per pip ($1.00 per $0.10 move)
     function calcLotSize(riskDollars, slPips) {
       const raw = riskDollars / Math.max(slPips * 10, 1);
       return Math.max(0.01, Math.min(5.0, Math.round(raw * 100) / 100));
     }
 
+    function setFeedMessage(text, isError = false) {
+      const el = document.getElementById("feedStatus");
+      el.innerHTML = `<strong style="color:${isError ? "var(--warn)" : "var(--gold)"}">Spot Feed:</strong> ${text}`;
+    }
+
+    function extractGoldPriceFromPayload(data) {
+      if (!data || typeof data !== "object") return null;
+      const candidates = [
+        data.price,
+        data.xau,
+        data.XAU,
+        data.gold,
+        data.spot,
+        data.rate,
+        data.rates && data.rates.XAU,
+        data.data && data.data.price
+      ];
+      for (const val of candidates) {
+        const num = Number(val);
+        if (!Number.isNaN(num) && num > 100 && num < 20000) {
+          return +num.toFixed(2);
+        }
+      }
+      return null;
+    }
+
+    async function fetchLiveSpot(force = false) {
+      if (!force && Date.now() < manualOverrideUntil) {
+        return;
+      }
+
+      const endpoints = [
+        "https://api.gold-api.com/price/XAU"
+      ];
+
+      setFeedMessage("Checking live XAUUSD spot endpoint...");
+
+      for (const url of endpoints) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5000);
+        try {
+          const res = await fetch(url, {
+            method: "GET",
+            cache: "no-store",
+            signal: controller.signal
+          });
+          clearTimeout(timer);
+          if (!res.ok) continue;
+          const json = await res.json();
+          const price = extractGoldPriceFromPayload(json);
+          if (price) {
+            const spotInput = document.getElementById("spotPrice");
+            spotInput.value = price.toFixed(2);
+            localStorage.setItem(LAST_SPOT_KEY, price.toFixed(2));
+            const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+            setFeedMessage(`Live XAU updated to <strong>$${price.toFixed(2)}</strong> at ${timeStr}.`);
+            buildSignals();
+            return;
+          }
+        } catch (_err) {
+          clearTimeout(timer);
+        }
+      }
+
+      const currentVal = parseFloat(document.getElementById("spotPrice").value) || 3675.00;
+      setFeedMessage(
+        `Live feed unreachable/blocked on this network — keeping manual/last spot (<strong>$${currentVal.toFixed(2)}</strong>). Edit the box anytime and click <strong>Update Signals</strong>.`,
+        true
+      );
+    }
+
     function buildSignals() {
-      const spot = parseFloat(document.getElementById("spotPrice").value) || 2650;
+      const spot = parseFloat(document.getElementById("spotPrice").value) || 3675;
       const bal = parseFloat(document.getElementById("accountBal").value) || 2500;
       const riskPct = parseFloat(document.getElementById("riskPct").value) || 1;
       const regime = document.getElementById("regimeSelect").value;
       const riskDollars = +(bal * (riskPct / 100)).toFixed(2);
       document.getElementById("riskAmtLabel").textContent = "$" + riskDollars.toFixed(2);
+      localStorage.setItem(LAST_SPOT_KEY, spot.toFixed(2));
 
-      // Scalp: min 50 pips ($5.00), SL 25 pips ($2.50) -> 1:2 R:R
       const scalpSide = regime === "bear" ? "SELL" : "BUY";
       const scalpSlPips = 25;
-      const scalpTpPips = 55; // >= 50 pips
+      const scalpTpPips = 55;
       const scalpEntry = +(spot + (scalpSide === "BUY" ? -0.4 : 0.4)).toFixed(2);
       const scalpSl = +(scalpEntry + (scalpSide === "BUY" ? -(scalpSlPips * 0.1) : (scalpSlPips * 0.1))).toFixed(2);
       const scalpTp = +(scalpEntry + (scalpSide === "BUY" ? (scalpTpPips * 0.1) : -(scalpTpPips * 0.1))).toFixed(2);
       const scalpLots = calcLotSize(riskDollars, scalpSlPips);
 
-      // Swing / Long-hold setup: 100 pips ($10.00), SL 45 pips ($4.50) -> within 90-120 pips
       const swingSide = regime === "split" ? (scalpSide === "BUY" ? "SELL" : "BUY") : scalpSide;
       const swingSlPips = 45;
-      const swingTpPips = 105; // 90-120 pips target
+      const swingTpPips = 105;
       const swingEntry = +(spot + (swingSide === "BUY" ? -1.2 : 1.2)).toFixed(2);
       const swingSl = +(swingEntry + (swingSide === "BUY" ? -(swingSlPips * 0.1) : (swingSlPips * 0.1))).toFixed(2);
       const swingTp = +(swingEntry + (swingSide === "BUY" ? (swingTpPips * 0.1) : -(swingTpPips * 0.1))).toFixed(2);
@@ -279,8 +378,8 @@
           ${sig.advice}
         </div>
         <div class="actions">
-          <button class="btn" onclick="logTrade('${sig.type.toLowerCase()}')">Log Trade</button>
-          <button class="btn-ghost" onclick="copySignal('${sig.type.toLowerCase()}', this)">Copy Signal</button>
+          <button class="btn" type="button" onclick="logTrade('${sig.type.toLowerCase()}')">Log Trade</button>
+          <button class="btn-ghost" type="button" onclick="copySignal('${sig.type.toLowerCase()}', this)">Copy Signal</button>
         </div>
       `;
     }
@@ -360,13 +459,22 @@
               <option value="BE" ${t.outcome === "BE" ? "selected" : ""}>BREAKEVEN</option>
             </select>
           </td>
-          <td><button class="btn-ghost" onclick="deleteTrade(${t.id})">Remove</button></td>
+          <td><button class="btn-ghost" type="button" onclick="deleteTrade(${t.id})">Remove</button></td>
         </tr>
       `).join("");
     }
 
+    document.getElementById("spotPrice").addEventListener("input", () => {
+      // Pause auto-overwrite for 2 minutes when you manually type a spot price
+      manualOverrideUntil = Date.now() + 120000;
+      buildSignals();
+    });
     document.getElementById("recalcBtn").addEventListener("click", buildSignals);
-    ["spotPrice", "accountBal", "riskPct", "regimeSelect"].forEach(id => {
+    document.getElementById("fetchSpotBtn").addEventListener("click", () => {
+      manualOverrideUntil = 0;
+      fetchLiveSpot(true);
+    });
+    ["accountBal", "riskPct", "regimeSelect"].forEach(id => {
       document.getElementById(id).addEventListener("change", buildSignals);
     });
     document.getElementById("clearLogBtn").addEventListener("click", () => {
@@ -377,6 +485,13 @@
     document.getElementById("sessionLabel").textContent = getSession();
     buildSignals();
     saveAndRenderLog();
+    fetchLiveSpot(false);
+
+    setInterval(() => {
+      if (document.getElementById("autoPollToggle").checked) {
+        fetchLiveSpot(false);
+      }
+    }, 60000);
 
     if (window.TradingView) {
       new TradingView.widget({

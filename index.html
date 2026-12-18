@@ -18,7 +18,8 @@
       --buy-bg: rgba(34, 197, 94, 0.12);
       --sell: #ef4444;
       --sell-bg: rgba(239, 68, 68, 0.12);
-      --warn: #f59e0b;
+      --wait: #f59e0b;
+      --wait-bg: rgba(245, 158, 11, 0.12);
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -95,6 +96,7 @@
     .tag { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 6px; text-transform: uppercase; }
     .tag-buy { background: var(--buy-bg); color: var(--buy); border: 1px solid rgba(34,197,94,0.3); }
     .tag-sell { background: var(--sell-bg); color: var(--sell); border: 1px solid rgba(239,68,68,0.3); }
+    .tag-wait { background: var(--wait-bg); color: var(--wait); border: 1px solid rgba(245,158,11,0.35); }
     .levels {
       display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
       margin: 10px 0; font-size: 13px;
@@ -105,10 +107,6 @@
     .advice { font-size: 12.5px; color: var(--muted); margin-bottom: 10px; }
     .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
-    .bt-controls {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-      gap: 10px; margin-bottom: 12px;
-    }
     .stats-row {
       display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
       gap: 10px; margin-bottom: 12px;
@@ -137,7 +135,7 @@
     <div class="topbar">
       <div class="brand">
         <span class="brand-badge">XAUUSD DESK AI</span>
-        <h1>Gold Dual-Strategy Signal &amp; Risk Desk</h1>
+        <h1>Gold Liquidity Sweep &amp; Risk Desk</h1>
       </div>
       <div class="meta">
         <span class="pill">Session: <strong id="sessionLabel">Checking...</strong></span>
@@ -160,15 +158,22 @@
         <input id="riskPct" type="number" step="0.1" value="1.0" />
       </div>
       <div class="field">
-        <label for="regimeSelect">Market Bias / Scenario</label>
-        <select id="regimeSelect">
-          <option value="bull">Bullish Liquidity Sweep (Buy Bias)</option>
-          <option value="bear">Bearish Supply Rejection (Sell Bias)</option>
-          <option value="split">Hedged / Counter-Trend Split</option>
+        <label for="tfSelect">Chart Timeframe</label>
+        <select id="tfSelect">
+          <option value="1" selected>1 Minute (1M)</option>
+          <option value="5">5 Minutes (5M)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="setupState">Sweep &amp; Confirmation State</label>
+        <select id="setupState">
+          <option value="wait" selected>WAIT / NO TRADE (No Confirmation Yet)</option>
+          <option value="buy">CONFIRMED SWEEP — BUY</option>
+          <option value="sell">CONFIRMED SWEEP — SELL</option>
         </select>
       </div>
       <div class="field" style="display:flex;align-items:flex-end;">
-        <button class="btn" id="recalcBtn" style="width:100%;">Update Signals</button>
+        <button class="btn" id="recalcBtn" style="width:100%;">Update Desk</button>
       </div>
     </div>
 
@@ -202,65 +207,7 @@
 
     <div class="card" style="margin-top:16px;">
       <div class="card-header">
-        <span class="card-title">Auto-Sweep Backtest (1–10 Days · Simulated Path)</span>
-        <span style="font-size:12px;color:var(--warn);">Simulated candles — not live broker history</span>
-      </div>
-      <div class="bt-controls">
-        <div class="field">
-          <label for="tfSelect">Execution Timeframe</label>
-          <select id="tfSelect">
-            <option value="1" selected>1 Minute (1M)</option>
-            <option value="5">5 Minutes (5M)</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="daysSelect">Lookback Window (1–10 Days)</label>
-          <select id="daysSelect">
-            <option value="1">Past 1 Day</option>
-            <option value="2">Past 2 Days</option>
-            <option value="3">Past 3 Days</option>
-            <option value="4">Past 4 Days</option>
-            <option value="5">Past 5 Days</option>
-            <option value="6">Past 6 Days</option>
-            <option value="7">Past 7 Days</option>
-            <option value="8">Past 8 Days</option>
-            <option value="9">Past 9 Days</option>
-            <option value="10" selected>Past 10 Days (Max)</option>
-          </select>
-        </div>
-        <div class="field" style="display:flex;align-items:flex-end;">
-          <button class="btn" id="runBacktestBtn" type="button" style="width:100%;">Run Auto-Backtest</button>
-        </div>
-        <div class="field" style="display:flex;align-items:flex-end;">
-          <button class="btn-ghost" id="pushBacktestToLogBtn" type="button" style="width:100%;">Send Runs to Log</button>
-        </div>
-      </div>
-      <div class="stats-row" id="btStatsRow"></div>
-      <div style="overflow-x:auto;">
-        <table>
-          <thead>
-            <tr>
-              <th>Day</th>
-              <th>TF</th>
-              <th>Side</th>
-              <th>Entered</th>
-              <th>Exited</th>
-              <th>Entry</th>
-              <th>SL</th>
-              <th>TP</th>
-              <th>Lots</th>
-              <th>Outcome</th>
-              <th>Pips</th>
-            </tr>
-          </thead>
-          <tbody id="btBody"></tbody>
-        </table>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-header">
-        <span class="card-title">Trade Log &amp; Performance Tracker</span>
+        <span class="card-title">Manual Trade Log &amp; Performance Tracker</span>
         <button class="btn-ghost" id="clearLogBtn" type="button">Clear Log</button>
       </div>
       <div class="stats-row" id="statsRow"></div>
@@ -269,6 +216,7 @@
           <thead>
             <tr>
               <th>Type</th>
+              <th>TF</th>
               <th>Side</th>
               <th>Entered</th>
               <th>Exited</th>
@@ -283,17 +231,16 @@
           <tbody id="logBody"></tbody>
         </table>
       </div>
-      <p class="note-foot">Rule-based signal desk for educational &amp; analytical support only; backtest trades use deterministic simulated bars and gold (XAUUSD) carries high volatility and slippage risk.</p>
+      <p class="note-foot">Manual execution journal for XAUUSD; set Sweep &amp; Confirmation State to BUY or SELL only after seeing a sweep and confirmation candle on the chart.</p>
     </div>
   </div>
 
   <script src="https://s3.tradingview.com/tv.js"></script>
   <script>
-    const STORAGE_KEY = "xauusd_desk_ai_trades_v1";
+    const STORAGE_KEY = "xauusd_desk_ai_manual_trades_v1";
     const LAST_SPOT_KEY = "xauusd_desk_ai_last_spot_v1";
     let trades = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
     let currentSignals = {};
-    let backtestRows = [];
     let manualOverrideUntil = 0;
 
     const savedSpot = parseFloat(localStorage.getItem(LAST_SPOT_KEY) || "");
@@ -305,16 +252,6 @@
       return dateObj.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
     }
 
-    function formatSimDurationTime(dayOffset, setupIndex, durationMinutes) {
-      const base = new Date();
-      base.setDate(base.getDate() - (dayOffset - 1));
-      base.setHours(13 + setupIndex * 2, (setupIndex * 17) % 60, 0, 0);
-      const entryStr = formatClockTime(base);
-      const exitDate = new Date(base.getTime() + durationMinutes * 60000);
-      const exitStr = formatClockTime(exitDate);
-      return { entryStr, exitStr };
-    }
-
     function getSession() {
       const h = new Date().getUTCHours();
       if (h >= 12 && h < 16) return "London / NY Overlap (High Liquidity)";
@@ -323,380 +260,4 @@
       return "Asian Session (Watch Spreads)";
     }
 
-    function calcLotSize(riskDollars, slPips) {
-      const raw = riskDollars / Math.max(slPips * 10, 1);
-      return Math.max(0.01, Math.min(5.0, Math.round(raw * 100) / 100));
-    }
-
-    function renderChart(intervalStr) {
-      document.getElementById("activeTfBadge").textContent = intervalStr === "5" ? "5M" : "1M";
-      const container = document.getElementById("tv_chart_container");
-      container.innerHTML = "";
-      if (window.TradingView) {
-        new TradingView.widget({
-          container_id: "tv_chart_container",
-          autosize: true,
-          symbol: "OANDA:XAUUSD",
-          interval: intervalStr,
-          timezone: "Asia/Kolkata",
-          theme: "dark",
-          style: "1",
-          locale: "en",
-          enable_publishing: false,
-          hide_side_toolbar: false,
-          allow_symbol_change: true
-        });
-      }
-    }
-
-    function setFeedMessage(text, isError = false) {
-      const el = document.getElementById("feedStatus");
-      el.innerHTML = `<strong style="color:${isError ? "var(--warn)" : "var(--gold)"}">Spot Feed:</strong> ${text}`;
-    }
-
-    function extractGoldPriceFromPayload(data) {
-      if (!data || typeof data !== "object") return null;
-      const candidates = [
-        data.price, data.xau, data.XAU, data.gold, data.spot, data.rate,
-        data.rates && data.rates.XAU, data.data && data.data.price
-      ];
-      for (const val of candidates) {
-        const num = Number(val);
-        if (!Number.isNaN(num) && num > 100 && num < 20000) {
-          return +num.toFixed(2);
-        }
-      }
-      return null;
-    }
-
-    async function fetchLiveSpot(force = false) {
-      if (!force && Date.now() < manualOverrideUntil) return;
-
-      const endpoints = ["https://api.gold-api.com/price/XAU"];
-      setFeedMessage("Checking live XAUUSD spot endpoint...");
-
-      for (const url of endpoints) {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 5000);
-        try {
-          const res = await fetch(url, { method: "GET", cache: "no-store", signal: controller.signal });
-          clearTimeout(timer);
-          if (!res.ok) continue;
-          const json = await res.json();
-          const price = extractGoldPriceFromPayload(json);
-          if (price) {
-            document.getElementById("spotPrice").value = price.toFixed(2);
-            localStorage.setItem(LAST_SPOT_KEY, price.toFixed(2));
-            setFeedMessage(`Live XAU updated to <strong>$${price.toFixed(2)}</strong> at ${formatClockTime()}.`);
-            buildSignals();
-            return;
-          }
-        } catch (_err) {
-          clearTimeout(timer);
-        }
-      }
-
-      const currentVal = parseFloat(document.getElementById("spotPrice").value) || 3690.00;
-      setFeedMessage(
-        `Live feed unreachable/blocked on this network — keeping manual/last spot (<strong>$${currentVal.toFixed(2)}</strong>). Edit the box anytime and click <strong>Update Signals</strong>.`,
-        true
-      );
-    }
-
-    function buildSignals() {
-      const spot = parseFloat(document.getElementById("spotPrice").value) || 3690;
-      const bal = parseFloat(document.getElementById("accountBal").value) || 2500;
-      const riskPct = parseFloat(document.getElementById("riskPct").value) || 1;
-      const regime = document.getElementById("regimeSelect").value;
-      const riskDollars = +(bal * (riskPct / 100)).toFixed(2);
-      document.getElementById("riskAmtLabel").textContent = "$" + riskDollars.toFixed(2);
-      localStorage.setItem(LAST_SPOT_KEY, spot.toFixed(2));
-
-      const scalpSide = regime === "bear" ? "SELL" : "BUY";
-      const scalpSlPips = 25;
-      const scalpTpPips = 55;
-      const scalpEntry = +(spot + (scalpSide === "BUY" ? -0.4 : 0.4)).toFixed(2);
-      const scalpSl = +(scalpEntry + (scalpSide === "BUY" ? -(scalpSlPips * 0.1) : (scalpSlPips * 0.1))).toFixed(2);
-      const scalpTp = +(scalpEntry + (scalpSide === "BUY" ? (scalpTpPips * 0.1) : -(scalpTpPips * 0.1))).toFixed(2);
-      const scalpLots = calcLotSize(riskDollars, scalpSlPips);
-
-      const swingSide = regime === "split" ? (scalpSide === "BUY" ? "SELL" : "BUY") : scalpSide;
-      const swingSlPips = 45;
-      const swingTpPips = 105;
-      const swingEntry = +(spot + (swingSide === "BUY" ? -1.2 : 1.2)).toFixed(2);
-      const swingSl = +(swingEntry + (swingSide === "BUY" ? -(swingSlPips * 0.1) : (swingSlPips * 0.1))).toFixed(2);
-      const swingTp = +(swingEntry + (swingSide === "BUY" ? (swingTpPips * 0.1) : -(swingTpPips * 0.1))).toFixed(2);
-      const swingLots = calcLotSize(riskDollars, swingSlPips);
-
-      currentSignals = {
-        scalp: {
-          type: "SCALP", side: scalpSide, entry: scalpEntry, sl: scalpSl, tp: scalpTp,
-          pips: scalpTpPips, slPips: scalpSlPips, lots: scalpLots, riskDollars, riskPct,
-          advice: scalpSide === "BUY"
-            ? "Look for M5/M15 pullback into discount zone; secure partials at +35 pips and trail SL."
-            : "Wait for rejection from local intraday supply; move SL to breakeven after +30 pips."
-        },
-        swing: {
-          type: "SWING", side: swingSide, entry: swingEntry, sl: swingSl, tp: swingTp,
-          pips: swingTpPips, slPips: swingSlPips, lots: swingLots, riskDollars, riskPct,
-          advice: "Higher-timeframe H1/H4 structure play targeting 90–120 pips; avoid holding full size into major USD news."
-        }
-      };
-
-      renderSignalCard("scalpCard", currentSignals.scalp, `Scalp Setup (${scalpTpPips} Pips Target · Min 50)`);
-      renderSignalCard("swingCard", currentSignals.swing, `Swing Setup (${swingTpPips} Pips Target · 90–120 Range)`);
-    }
-
-    function renderSignalCard(elId, sig, heading) {
-      const isBuy = sig.side === "BUY";
-      document.getElementById(elId).innerHTML = `
-        <div class="signal-top">
-          <strong>${heading}</strong>
-          <span class="tag ${isBuy ? "tag-buy" : "tag-sell"}">${sig.side}</span>
-        </div>
-        <div class="levels">
-          <div class="lvl"><span>Entry</span><strong>${sig.entry.toFixed(2)}</strong></div>
-          <div class="lvl"><span>Stop Loss (${sig.slPips}p)</span><strong>${sig.sl.toFixed(2)}</strong></div>
-          <div class="lvl"><span>Target (+${sig.pips}p)</span><strong>${sig.tp.toFixed(2)}</strong></div>
-        </div>
-        <div class="advice">
-          <strong>Risk:</strong> $${sig.riskDollars.toFixed(2)} (${sig.riskPct}%) · <strong>Size:</strong> ${sig.lots.toFixed(2)} lots<br/>
-          ${sig.advice}
-        </div>
-        <div class="actions">
-          <button class="btn" type="button" onclick="logTrade('${sig.type.toLowerCase()}')">Log Trade</button>
-          <button class="btn-ghost" type="button" onclick="copySignal('${sig.type.toLowerCase()}', this)">Copy Signal</button>
-        </div>
-      `;
-    }
-
-    function runAutoBacktest() {
-      const tf = document.getElementById("tfSelect").value;
-      const days = parseInt(document.getElementById("daysSelect").value, 10) || 1;
-      const spot = parseFloat(document.getElementById("spotPrice").value) || 3690;
-      const bal = parseFloat(document.getElementById("accountBal").value) || 2500;
-      const riskPct = parseFloat(document.getElementById("riskPct").value) || 1;
-      const riskDollars = +(bal * (riskPct / 100)).toFixed(2);
-
-      const slPips = tf === "1" ? 20 : 30;
-      const tpPips = tf === "1" ? 50 : 85;
-      const lots = calcLotSize(riskDollars, slPips);
-      const setupsPerDay = tf === "1" ? 3 : 2;
-      const rows = [];
-
-      for (let d = 1; d <= days; d++) {
-        for (let s = 1; s <= setupsPerDay; s++) {
-          const seed = d * 37 + s * 13 + (tf === "5" ? 101 : 17);
-          const wave = Math.sin(seed) * 14 + Math.cos(d * 2.1 + s) * 6;
-          const base = +(spot + wave).toFixed(2);
-          const side = ((seed % 2) === 0) ? "BUY" : "SELL";
-          const entry = +(base + (side === "BUY" ? -0.5 : 0.5)).toFixed(2);
-          const sl = +(entry + (side === "BUY" ? -(slPips * 0.1) : (slPips * 0.1))).toFixed(2);
-          const tp = +(entry + (side === "BUY" ? (tpPips * 0.1) : -(tpPips * 0.1))).toFixed(2);
-          const isWin = ((seed * 7) % 10) < 6;
-          const outcome = isWin ? "WIN" : "LOSS";
-          const netPips = isWin ? tpPips : -slPips;
-          const durationMins = (tf === "1" ? 12 : 35) + ((seed % 5) * (tf === "1" ? 4 : 10));
-          const { entryStr, exitStr } = formatSimDurationTime(d, s, durationMins);
-
-          rows.push({
-            dayLabel: `D-${d} #${s}`,
-            tf: tf === "1" ? "1M" : "5M",
-            side,
-            enteredAt: entryStr,
-            exitedAt: exitStr,
-            entry, sl, tp, slPips, tpPips, lots, outcome, netPips
-          });
-        }
-      }
-
-      backtestRows = rows;
-      renderBacktest();
-    }
-
-    function renderBacktest() {
-      const wins = backtestRows.filter(r => r.outcome === "WIN").length;
-      const total = backtestRows.length;
-      const winRate = total ? ((wins / total) * 100).toFixed(1) + "%" : "—";
-      const totalPips = backtestRows.reduce((a, b) => a + b.netPips, 0);
-
-      document.getElementById("btStatsRow").innerHTML = `
-        <div class="stat"><span>Auto Entries</span><strong>${total}</strong></div>
-        <div class="stat"><span>Sim Win Rate</span><strong>${winRate}</strong></div>
-        <div class="stat"><span>Sim Net Pips</span><strong>${totalPips >= 0 ? "+" + totalPips : totalPips}</strong></div>
-      `;
-
-      document.getElementById("btBody").innerHTML = backtestRows.map(r => `
-        <tr>
-          <td>${r.dayLabel}</td>
-          <td>${r.tf}</td>
-          <td><span class="tag ${r.side === "BUY" ? "tag-buy" : "tag-sell"}">${r.side}</span></td>
-          <td class="time-chip">${r.enteredAt}</td>
-          <td class="time-chip">${r.exitedAt}</td>
-          <td>${r.entry.toFixed(2)}</td>
-          <td>${r.sl.toFixed(2)}</td>
-          <td>${r.tp.toFixed(2)}</td>
-          <td>${r.lots.toFixed(2)}</td>
-          <td>${r.outcome}</td>
-          <td><strong>${r.netPips >= 0 ? "+" + r.netPips : r.netPips}p</strong></td>
-        </tr>
-      `).join("");
-    }
-
-    function pushBacktestToLog() {
-      if (!backtestRows.length) return;
-      const converted = backtestRows.map((r, idx) => ({
-        id: Date.now() + idx,
-        type: `BT-${r.tf}`,
-        side: r.side,
-        enteredAt: r.enteredAt,
-        exitedAt: r.exitedAt,
-        entry: r.entry,
-        sl: r.sl,
-        tp: r.tp,
-        pips: r.tpPips,
-        slPips: r.slPips,
-        lots: r.lots,
-        outcome: r.outcome
-      }));
-      trades = [...converted, ...trades];
-      saveAndRenderLog();
-    }
-
-    function copySignal(key, btn) {
-      const s = currentSignals[key];
-      const txt = `[XAUUSD DESK AI - ${s.type}] ${s.side} @ ${s.entry.toFixed(2)} | SL: ${s.sl.toFixed(2)} (${s.slPips}p) | TP: ${s.tp.toFixed(2)} (+${s.pips}p) | Lot: ${s.lots.toFixed(2)} | Risk: $${s.riskDollars.toFixed(2)} (${s.riskPct}%)`;
-      navigator.clipboard?.writeText(txt);
-      const old = btn.textContent;
-      btn.textContent = "Copied!";
-      setTimeout(() => (btn.textContent = old), 1200);
-    }
-
-    function logTrade(key) {
-      const s = currentSignals[key];
-      trades.unshift({
-        id: Date.now(),
-        type: s.type,
-        side: s.side,
-        enteredAt: formatClockTime(),
-        exitedAt: "—",
-        entry: s.entry,
-        sl: s.sl,
-        tp: s.tp,
-        pips: s.pips,
-        slPips: s.slPips,
-        lots: s.lots,
-        outcome: "OPEN"
-      });
-      saveAndRenderLog();
-    }
-
-    function updateOutcome(id, val) {
-      const exitStamp = val === "OPEN" ? "—" : formatClockTime();
-      trades = trades.map(t => (
-        t.id === id
-          ? { ...t, outcome: val, exitedAt: val === "OPEN" ? "—" : (t.exitedAt && t.exitedAt !== "—" ? t.exitedAt : exitStamp) }
-          : t
-      ));
-      saveAndRenderLog();
-    }
-
-    function stampExitNow(id) {
-      const nowStr = formatClockTime();
-      trades = trades.map(t => (t.id === id ? { ...t, exitedAt: nowStr } : t));
-      saveAndRenderLog();
-    }
-
-    function deleteTrade(id) {
-      trades = trades.filter(t => t.id !== id);
-      saveAndRenderLog();
-    }
-
-    function saveAndRenderLog() {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(trades));
-      const closed = trades.filter(t => t.outcome === "WIN" || t.outcome === "LOSS");
-      const wins = closed.filter(t => t.outcome === "WIN").length;
-      const winRate = closed.length ? ((wins / closed.length) * 100).toFixed(1) + "%" : "—";
-      const netPips = trades.reduce((acc, t) => {
-        if (t.outcome === "WIN") return acc + t.pips;
-        if (t.outcome === "LOSS") return acc - t.slPips;
-        return acc;
-      }, 0);
-
-      document.getElementById("statsRow").innerHTML = `
-        <div class="stat"><span>Total Logged</span><strong>${trades.length}</strong></div>
-        <div class="stat"><span>Win Rate</span><strong>${winRate}</strong></div>
-        <div class="stat"><span>Closed Net Pips</span><strong>${netPips >= 0 ? "+" + netPips : netPips}</strong></div>
-      `;
-
-      const tbody = document.getElementById("logBody");
-      if (!trades.length) {
-        tbody.innerHTML = `<tr><td colspan="10" style="color:var(--muted);text-align:center;">No trades logged yet. Click "Log Trade" on any signal card.</td></tr>`;
-        return;
-      }
-
-      tbody.innerHTML = trades.map(t => `
-        <tr>
-          <td>${t.type}</td>
-          <td><span class="tag ${t.side === "BUY" ? "tag-buy" : "tag-sell"}">${t.side}</span></td>
-          <td class="time-chip">${t.enteredAt || "—"}</td>
-          <td class="time-chip">${t.exitedAt || "—"}</td>
-          <td>${t.entry.toFixed(2)}</td>
-          <td>${t.sl.toFixed(2)}</td>
-          <td>${t.tp.toFixed(2)}</td>
-          <td>${t.lots.toFixed(2)}</td>
-          <td>
-            <select class="status-sel" onchange="updateOutcome(${t.id}, this.value)">
-              <option value="OPEN" ${t.outcome === "OPEN" ? "selected" : ""}>OPEN</option>
-              <option value="WIN" ${t.outcome === "WIN" ? "selected" : ""}>WIN (+${t.pips}p)</option>
-              <option value="LOSS" ${t.outcome === "LOSS" ? "selected" : ""}>LOSS (-${t.slPips}p)</option>
-              <option value="BE" ${t.outcome === "BE" ? "selected" : ""}>BREAKEVEN</option>
-            </select>
-          </td>
-          <td style="display:flex;gap:6px;">
-            <button class="btn-ghost" type="button" onclick="stampExitNow(${t.id})">Exit Now</button>
-            <button class="btn-ghost" type="button" onclick="deleteTrade(${t.id})">Remove</button>
-          </td>
-        </tr>
-      `).join("");
-    }
-
-    document.getElementById("spotPrice").addEventListener("input", () => {
-      manualOverrideUntil = Date.now() + 120000;
-      buildSignals();
-    });
-    document.getElementById("recalcBtn").addEventListener("click", buildSignals);
-    document.getElementById("fetchSpotBtn").addEventListener("click", () => {
-      manualOverrideUntil = 0;
-      fetchLiveSpot(true);
-    });
-    ["accountBal", "riskPct", "regimeSelect"].forEach(id => {
-      document.getElementById(id).addEventListener("change", buildSignals);
-    });
-    document.getElementById("tfSelect").addEventListener("change", (e) => {
-      renderChart(e.target.value);
-      runAutoBacktest();
-    });
-    document.getElementById("daysSelect").addEventListener("change", runAutoBacktest);
-    document.getElementById("runBacktestBtn").addEventListener("click", runAutoBacktest);
-    document.getElementById("pushBacktestToLogBtn").addEventListener("click", pushBacktestToLog);
-    document.getElementById("clearLogBtn").addEventListener("click", () => {
-      trades = [];
-      saveAndRenderLog();
-    });
-
-    document.getElementById("sessionLabel").textContent = getSession();
-    buildSignals();
-    runAutoBacktest();
-    saveAndRenderLog();
-    fetchLiveSpot(false);
-    renderChart("1");
-
-    setInterval(() => {
-      if (document.getElementById("autoPollToggle").checked) {
-        fetchLiveSpot(false);
-      }
-    }, 10000);
-  </script>
-</body>
-</html>
+    function calcLotSize(riskDollars, sl

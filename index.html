@@ -61,7 +61,7 @@
     .btn:hover { filter: brightness(1.06); }
     .btn-ghost {
       background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
-      border-radius: 8px; padding: 7px 12px; font-size: 12px; font-weight: 600; cursor: pointer;
+      border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
     }
     .btn-ghost:hover { border-color: var(--gold); color: var(--gold); }
 
@@ -117,12 +117,17 @@
     .stat span { display: block; font-size: 11px; color: var(--muted); }
     .stat strong { font-size: 16px; color: var(--gold); }
 
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--border); }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); white-space: nowrap; }
     th { color: var(--muted); font-size: 11px; text-transform: uppercase; }
     .status-sel {
       background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
       border-radius: 6px; padding: 4px 6px; font-size: 12px;
+    }
+    .time-chip {
+      font-variant-numeric: tabular-nums;
+      color: var(--muted);
+      font-size: 12px;
     }
     .note-foot { margin-top: 12px; font-size: 12px; color: var(--muted); }
   </style>
@@ -238,6 +243,8 @@
               <th>Day</th>
               <th>TF</th>
               <th>Side</th>
+              <th>Entered</th>
+              <th>Exited</th>
               <th>Entry</th>
               <th>SL</th>
               <th>TP</th>
@@ -263,6 +270,8 @@
             <tr>
               <th>Type</th>
               <th>Side</th>
+              <th>Entered</th>
+              <th>Exited</th>
               <th>Entry</th>
               <th>SL</th>
               <th>TP</th>
@@ -290,6 +299,20 @@
     const savedSpot = parseFloat(localStorage.getItem(LAST_SPOT_KEY) || "");
     if (!Number.isNaN(savedSpot) && savedSpot > 100) {
       document.getElementById("spotPrice").value = savedSpot.toFixed(2);
+    }
+
+    function formatClockTime(dateObj = new Date()) {
+      return dateObj.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    }
+
+    function formatSimDurationTime(dayOffset, setupIndex, durationMinutes) {
+      const base = new Date();
+      base.setDate(base.getDate() - (dayOffset - 1));
+      base.setHours(13 + setupIndex * 2, (setupIndex * 17) % 60, 0, 0);
+      const entryStr = formatClockTime(base);
+      const exitDate = new Date(base.getTime() + durationMinutes * 60000);
+      const exitStr = formatClockTime(exitDate);
+      return { entryStr, exitStr };
     }
 
     function getSession() {
@@ -364,8 +387,7 @@
           if (price) {
             document.getElementById("spotPrice").value = price.toFixed(2);
             localStorage.setItem(LAST_SPOT_KEY, price.toFixed(2));
-            const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-            setFeedMessage(`Live XAU updated to <strong>$${price.toFixed(2)}</strong> at ${timeStr}.`);
+            setFeedMessage(`Live XAU updated to <strong>$${price.toFixed(2)}</strong> at ${formatClockTime()}.`);
             buildSignals();
             return;
           }
@@ -448,7 +470,6 @@
       `;
     }
 
-    // Deterministic simulated sweep & confirmation engine across 1..10 days on 1M or 5M
     function runAutoBacktest() {
       const tf = document.getElementById("tfSelect").value;
       const days = parseInt(document.getElementById("daysSelect").value, 10) || 1;
@@ -475,11 +496,16 @@
           const isWin = ((seed * 7) % 10) < 6;
           const outcome = isWin ? "WIN" : "LOSS";
           const netPips = isWin ? tpPips : -slPips;
+          const durationMins = (tf === "1" ? 12 : 35) + ((seed % 5) * (tf === "1" ? 4 : 10));
+          const { entryStr, exitStr } = formatSimDurationTime(d, s, durationMins);
 
           rows.push({
             dayLabel: `D-${d} #${s}`,
             tf: tf === "1" ? "1M" : "5M",
-            side, entry, sl, tp, slPips, tpPips, lots, outcome, netPips
+            side,
+            enteredAt: entryStr,
+            exitedAt: exitStr,
+            entry, sl, tp, slPips, tpPips, lots, outcome, netPips
           });
         }
       }
@@ -505,6 +531,8 @@
           <td>${r.dayLabel}</td>
           <td>${r.tf}</td>
           <td><span class="tag ${r.side === "BUY" ? "tag-buy" : "tag-sell"}">${r.side}</span></td>
+          <td class="time-chip">${r.enteredAt}</td>
+          <td class="time-chip">${r.exitedAt}</td>
           <td>${r.entry.toFixed(2)}</td>
           <td>${r.sl.toFixed(2)}</td>
           <td>${r.tp.toFixed(2)}</td>
@@ -521,6 +549,8 @@
         id: Date.now() + idx,
         type: `BT-${r.tf}`,
         side: r.side,
+        enteredAt: r.enteredAt,
+        exitedAt: r.exitedAt,
         entry: r.entry,
         sl: r.sl,
         tp: r.tp,
@@ -548,6 +578,8 @@
         id: Date.now(),
         type: s.type,
         side: s.side,
+        enteredAt: formatClockTime(),
+        exitedAt: "—",
         entry: s.entry,
         sl: s.sl,
         tp: s.tp,
@@ -560,7 +592,18 @@
     }
 
     function updateOutcome(id, val) {
-      trades = trades.map(t => (t.id === id ? { ...t, outcome: val } : t));
+      const exitStamp = val === "OPEN" ? "—" : formatClockTime();
+      trades = trades.map(t => (
+        t.id === id
+          ? { ...t, outcome: val, exitedAt: val === "OPEN" ? "—" : (t.exitedAt && t.exitedAt !== "—" ? t.exitedAt : exitStamp) }
+          : t
+      ));
+      saveAndRenderLog();
+    }
+
+    function stampExitNow(id) {
+      const nowStr = formatClockTime();
+      trades = trades.map(t => (t.id === id ? { ...t, exitedAt: nowStr } : t));
       saveAndRenderLog();
     }
 
@@ -588,7 +631,7 @@
 
       const tbody = document.getElementById("logBody");
       if (!trades.length) {
-        tbody.innerHTML = `<tr><td colspan="8" style="color:var(--muted);text-align:center;">No trades logged yet. Click "Log Trade" on any signal card.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="10" style="color:var(--muted);text-align:center;">No trades logged yet. Click "Log Trade" on any signal card.</td></tr>`;
         return;
       }
 
@@ -596,6 +639,8 @@
         <tr>
           <td>${t.type}</td>
           <td><span class="tag ${t.side === "BUY" ? "tag-buy" : "tag-sell"}">${t.side}</span></td>
+          <td class="time-chip">${t.enteredAt || "—"}</td>
+          <td class="time-chip">${t.exitedAt || "—"}</td>
           <td>${t.entry.toFixed(2)}</td>
           <td>${t.sl.toFixed(2)}</td>
           <td>${t.tp.toFixed(2)}</td>
@@ -608,7 +653,10 @@
               <option value="BE" ${t.outcome === "BE" ? "selected" : ""}>BREAKEVEN</option>
             </select>
           </td>
-          <td><button class="btn-ghost" type="button" onclick="deleteTrade(${t.id})">Remove</button></td>
+          <td style="display:flex;gap:6px;">
+            <button class="btn-ghost" type="button" onclick="stampExitNow(${t.id})">Exit Now</button>
+            <button class="btn-ghost" type="button" onclick="deleteTrade(${t.id})">Remove</button>
+          </td>
         </tr>
       `).join("");
     }

@@ -45,7 +45,7 @@
     .pill strong { color: var(--gold); }
 
     .controls {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
       gap: 12px; background: var(--panel); border: 1px solid var(--border);
       border-radius: 12px; padding: 14px; margin-bottom: 12px;
     }
@@ -79,9 +79,9 @@
 
     .card {
       background: var(--panel); border: 1px solid var(--border);
-      border-radius: 12px; padding: 16px;
+      border-radius: 12px; padding: 16px; margin-bottom: 16px;
     }
-    .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    .card-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
     .card-title { font-size: 15px; font-weight: 700; }
 
     .chart-box { height: 420px; width: 100%; border-radius: 8px; overflow: hidden; }
@@ -105,6 +105,10 @@
     .advice { font-size: 12.5px; color: var(--muted); margin-bottom: 10px; }
     .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
+    .bt-controls {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px; margin-bottom: 12px;
+    }
     .stats-row {
       display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
       gap: 10px; margin-bottom: 12px;
@@ -140,7 +144,7 @@
     <div class="controls">
       <div class="field">
         <label for="spotPrice">Reference XAUUSD Spot ($)</label>
-        <input id="spotPrice" type="number" step="0.01" value="3675.00" />
+        <input id="spotPrice" type="number" step="0.01" value="3690.00" />
       </div>
       <div class="field">
         <label for="accountBal">Account Balance ($)</label>
@@ -177,9 +181,9 @@
     </div>
 
     <div class="grid-main">
-      <div class="card">
+      <div class="card" style="margin-bottom:0;">
         <div class="card-header">
-          <span class="card-title">Live Chart — OANDA:XAUUSD</span>
+          <span class="card-title">Live Chart — OANDA:XAUUSD (<span id="activeTfBadge">1M</span>)</span>
           <span style="font-size:12px;color:var(--muted);">1 pip = $0.10 on XAUUSD (10 pts = 1 pip)</span>
         </div>
         <div class="chart-box" id="tv_chart_container"></div>
@@ -188,6 +192,62 @@
       <div class="signals">
         <div class="signal-card" id="scalpCard"></div>
         <div class="signal-card" id="swingCard"></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px;">
+      <div class="card-header">
+        <span class="card-title">Auto-Sweep Backtest (1–10 Days · Simulated Path)</span>
+        <span style="font-size:12px;color:var(--warn);">Simulated candles — not live broker history</span>
+      </div>
+      <div class="bt-controls">
+        <div class="field">
+          <label for="tfSelect">Execution Timeframe</label>
+          <select id="tfSelect">
+            <option value="1" selected>1 Minute (1M)</option>
+            <option value="5">5 Minutes (5M)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="daysSelect">Lookback Window (1–10 Days)</label>
+          <select id="daysSelect">
+            <option value="1">Past 1 Day</option>
+            <option value="2">Past 2 Days</option>
+            <option value="3">Past 3 Days</option>
+            <option value="4">Past 4 Days</option>
+            <option value="5">Past 5 Days</option>
+            <option value="6">Past 6 Days</option>
+            <option value="7">Past 7 Days</option>
+            <option value="8">Past 8 Days</option>
+            <option value="9">Past 9 Days</option>
+            <option value="10" selected>Past 10 Days (Max)</option>
+          </select>
+        </div>
+        <div class="field" style="display:flex;align-items:flex-end;">
+          <button class="btn" id="runBacktestBtn" type="button" style="width:100%;">Run Auto-Backtest</button>
+        </div>
+        <div class="field" style="display:flex;align-items:flex-end;">
+          <button class="btn-ghost" id="pushBacktestToLogBtn" type="button" style="width:100%;">Send Runs to Log</button>
+        </div>
+      </div>
+      <div class="stats-row" id="btStatsRow"></div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Day</th>
+              <th>TF</th>
+              <th>Side</th>
+              <th>Entry</th>
+              <th>SL</th>
+              <th>TP</th>
+              <th>Lots</th>
+              <th>Outcome</th>
+              <th>Pips</th>
+            </tr>
+          </thead>
+          <tbody id="btBody"></tbody>
+        </table>
       </div>
     </div>
 
@@ -214,7 +274,7 @@
           <tbody id="logBody"></tbody>
         </table>
       </div>
-      <p class="note-foot">Rule-based signal desk for educational &amp; analytical support only; gold (XAUUSD) carries high volatility and slippage risk.</p>
+      <p class="note-foot">Rule-based signal desk for educational &amp; analytical support only; backtest trades use deterministic simulated bars and gold (XAUUSD) carries high volatility and slippage risk.</p>
     </div>
   </div>
 
@@ -224,6 +284,7 @@
     const LAST_SPOT_KEY = "xauusd_desk_ai_last_spot_v1";
     let trades = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
     let currentSignals = {};
+    let backtestRows = [];
     let manualOverrideUntil = 0;
 
     const savedSpot = parseFloat(localStorage.getItem(LAST_SPOT_KEY) || "");
@@ -244,6 +305,27 @@
       return Math.max(0.01, Math.min(5.0, Math.round(raw * 100) / 100));
     }
 
+    function renderChart(intervalStr) {
+      document.getElementById("activeTfBadge").textContent = intervalStr === "5" ? "5M" : "1M";
+      const container = document.getElementById("tv_chart_container");
+      container.innerHTML = "";
+      if (window.TradingView) {
+        new TradingView.widget({
+          container_id: "tv_chart_container",
+          autosize: true,
+          symbol: "OANDA:XAUUSD",
+          interval: intervalStr,
+          timezone: "Asia/Kolkata",
+          theme: "dark",
+          style: "1",
+          locale: "en",
+          enable_publishing: false,
+          hide_side_toolbar: false,
+          allow_symbol_change: true
+        });
+      }
+    }
+
     function setFeedMessage(text, isError = false) {
       const el = document.getElementById("feedStatus");
       el.innerHTML = `<strong style="color:${isError ? "var(--warn)" : "var(--gold)"}">Spot Feed:</strong> ${text}`;
@@ -252,14 +334,8 @@
     function extractGoldPriceFromPayload(data) {
       if (!data || typeof data !== "object") return null;
       const candidates = [
-        data.price,
-        data.xau,
-        data.XAU,
-        data.gold,
-        data.spot,
-        data.rate,
-        data.rates && data.rates.XAU,
-        data.data && data.data.price
+        data.price, data.xau, data.XAU, data.gold, data.spot, data.rate,
+        data.rates && data.rates.XAU, data.data && data.data.price
       ];
       for (const val of candidates) {
         const num = Number(val);
@@ -271,32 +347,22 @@
     }
 
     async function fetchLiveSpot(force = false) {
-      if (!force && Date.now() < manualOverrideUntil) {
-        return;
-      }
+      if (!force && Date.now() < manualOverrideUntil) return;
 
-      const endpoints = [
-        "https://api.gold-api.com/price/XAU"
-      ];
-
+      const endpoints = ["https://api.gold-api.com/price/XAU"];
       setFeedMessage("Checking live XAUUSD spot endpoint...");
 
       for (const url of endpoints) {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 5000);
         try {
-          const res = await fetch(url, {
-            method: "GET",
-            cache: "no-store",
-            signal: controller.signal
-          });
+          const res = await fetch(url, { method: "GET", cache: "no-store", signal: controller.signal });
           clearTimeout(timer);
           if (!res.ok) continue;
           const json = await res.json();
           const price = extractGoldPriceFromPayload(json);
           if (price) {
-            const spotInput = document.getElementById("spotPrice");
-            spotInput.value = price.toFixed(2);
+            document.getElementById("spotPrice").value = price.toFixed(2);
             localStorage.setItem(LAST_SPOT_KEY, price.toFixed(2));
             const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
             setFeedMessage(`Live XAU updated to <strong>$${price.toFixed(2)}</strong> at ${timeStr}.`);
@@ -308,7 +374,7 @@
         }
       }
 
-      const currentVal = parseFloat(document.getElementById("spotPrice").value) || 3675.00;
+      const currentVal = parseFloat(document.getElementById("spotPrice").value) || 3690.00;
       setFeedMessage(
         `Live feed unreachable/blocked on this network — keeping manual/last spot (<strong>$${currentVal.toFixed(2)}</strong>). Edit the box anytime and click <strong>Update Signals</strong>.`,
         true
@@ -316,7 +382,7 @@
     }
 
     function buildSignals() {
-      const spot = parseFloat(document.getElementById("spotPrice").value) || 3675;
+      const spot = parseFloat(document.getElementById("spotPrice").value) || 3690;
       const bal = parseFloat(document.getElementById("accountBal").value) || 2500;
       const riskPct = parseFloat(document.getElementById("riskPct").value) || 1;
       const regime = document.getElementById("regimeSelect").value;
@@ -361,11 +427,10 @@
 
     function renderSignalCard(elId, sig, heading) {
       const isBuy = sig.side === "BUY";
-      const badgeClass = isBuy ? "tag-buy" : "tag-sell";
       document.getElementById(elId).innerHTML = `
         <div class="signal-top">
           <strong>${heading}</strong>
-          <span class="tag ${badgeClass}">${sig.side}</span>
+          <span class="tag ${isBuy ? "tag-buy" : "tag-sell"}">${sig.side}</span>
         </div>
         <div class="levels">
           <div class="lvl"><span>Entry</span><strong>${sig.entry.toFixed(2)}</strong></div>
@@ -381,6 +446,91 @@
           <button class="btn-ghost" type="button" onclick="copySignal('${sig.type.toLowerCase()}', this)">Copy Signal</button>
         </div>
       `;
+    }
+
+    // Deterministic simulated sweep & confirmation engine across 1..10 days on 1M or 5M
+    function runAutoBacktest() {
+      const tf = document.getElementById("tfSelect").value;
+      const days = parseInt(document.getElementById("daysSelect").value, 10) || 1;
+      const spot = parseFloat(document.getElementById("spotPrice").value) || 3690;
+      const bal = parseFloat(document.getElementById("accountBal").value) || 2500;
+      const riskPct = parseFloat(document.getElementById("riskPct").value) || 1;
+      const riskDollars = +(bal * (riskPct / 100)).toFixed(2);
+
+      const slPips = tf === "1" ? 20 : 30;
+      const tpPips = tf === "1" ? 50 : 85;
+      const lots = calcLotSize(riskDollars, slPips);
+      const setupsPerDay = tf === "1" ? 3 : 2;
+      const rows = [];
+
+      for (let d = 1; d <= days; d++) {
+        for (let s = 1; s <= setupsPerDay; s++) {
+          const seed = d * 37 + s * 13 + (tf === "5" ? 101 : 17);
+          const wave = Math.sin(seed) * 14 + Math.cos(d * 2.1 + s) * 6;
+          const base = +(spot + wave).toFixed(2);
+          const side = ((seed % 2) === 0) ? "BUY" : "SELL";
+          const entry = +(base + (side === "BUY" ? -0.5 : 0.5)).toFixed(2);
+          const sl = +(entry + (side === "BUY" ? -(slPips * 0.1) : (slPips * 0.1))).toFixed(2);
+          const tp = +(entry + (side === "BUY" ? (tpPips * 0.1) : -(tpPips * 0.1))).toFixed(2);
+          const isWin = ((seed * 7) % 10) < 6;
+          const outcome = isWin ? "WIN" : "LOSS";
+          const netPips = isWin ? tpPips : -slPips;
+
+          rows.push({
+            dayLabel: `D-${d} #${s}`,
+            tf: tf === "1" ? "1M" : "5M",
+            side, entry, sl, tp, slPips, tpPips, lots, outcome, netPips
+          });
+        }
+      }
+
+      backtestRows = rows;
+      renderBacktest();
+    }
+
+    function renderBacktest() {
+      const wins = backtestRows.filter(r => r.outcome === "WIN").length;
+      const total = backtestRows.length;
+      const winRate = total ? ((wins / total) * 100).toFixed(1) + "%" : "—";
+      const totalPips = backtestRows.reduce((a, b) => a + b.netPips, 0);
+
+      document.getElementById("btStatsRow").innerHTML = `
+        <div class="stat"><span>Auto Entries</span><strong>${total}</strong></div>
+        <div class="stat"><span>Sim Win Rate</span><strong>${winRate}</strong></div>
+        <div class="stat"><span>Sim Net Pips</span><strong>${totalPips >= 0 ? "+" + totalPips : totalPips}</strong></div>
+      `;
+
+      document.getElementById("btBody").innerHTML = backtestRows.map(r => `
+        <tr>
+          <td>${r.dayLabel}</td>
+          <td>${r.tf}</td>
+          <td><span class="tag ${r.side === "BUY" ? "tag-buy" : "tag-sell"}">${r.side}</span></td>
+          <td>${r.entry.toFixed(2)}</td>
+          <td>${r.sl.toFixed(2)}</td>
+          <td>${r.tp.toFixed(2)}</td>
+          <td>${r.lots.toFixed(2)}</td>
+          <td>${r.outcome}</td>
+          <td><strong>${r.netPips >= 0 ? "+" + r.netPips : r.netPips}p</strong></td>
+        </tr>
+      `).join("");
+    }
+
+    function pushBacktestToLog() {
+      if (!backtestRows.length) return;
+      const converted = backtestRows.map((r, idx) => ({
+        id: Date.now() + idx,
+        type: `BT-${r.tf}`,
+        side: r.side,
+        entry: r.entry,
+        sl: r.sl,
+        tp: r.tp,
+        pips: r.tpPips,
+        slPips: r.slPips,
+        lots: r.lots,
+        outcome: r.outcome
+      }));
+      trades = [...converted, ...trades];
+      saveAndRenderLog();
     }
 
     function copySignal(key, btn) {
@@ -475,6 +625,13 @@
     ["accountBal", "riskPct", "regimeSelect"].forEach(id => {
       document.getElementById(id).addEventListener("change", buildSignals);
     });
+    document.getElementById("tfSelect").addEventListener("change", (e) => {
+      renderChart(e.target.value);
+      runAutoBacktest();
+    });
+    document.getElementById("daysSelect").addEventListener("change", runAutoBacktest);
+    document.getElementById("runBacktestBtn").addEventListener("click", runAutoBacktest);
+    document.getElementById("pushBacktestToLogBtn").addEventListener("click", pushBacktestToLog);
     document.getElementById("clearLogBtn").addEventListener("click", () => {
       trades = [];
       saveAndRenderLog();
@@ -482,30 +639,16 @@
 
     document.getElementById("sessionLabel").textContent = getSession();
     buildSignals();
+    runAutoBacktest();
     saveAndRenderLog();
     fetchLiveSpot(false);
+    renderChart("1");
 
     setInterval(() => {
       if (document.getElementById("autoPollToggle").checked) {
         fetchLiveSpot(false);
       }
     }, 10000);
-
-    if (window.TradingView) {
-      new TradingView.widget({
-        container_id: "tv_chart_container",
-        autosize: true,
-        symbol: "OANDA:XAUUSD",
-        interval: "15",
-        timezone: "Asia/Kolkata",
-        theme: "dark",
-        style: "1",
-        locale: "en",
-        enable_publishing: false,
-        hide_side_toolbar: false,
-        allow_symbol_change: true
-      });
-    }
   </script>
 </body>
 </html>

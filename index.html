@@ -540,4 +540,58 @@
           '<td><span class="tag ' + tagClass + '">' + t.side + '</span></td>' +
           '<td class="time-chip">' + (t.enteredAt || "—") + '</td>' +
           '<td class="time-chip">' + (t.exitedAt || "—") + '</td>' +
-          '
+          '<td>' + Number(t.entry).toFixed(2) + '</td>' +
+          '<td>' + Number(t.sl).toFixed(2) + '</td>' +
+          '<td>' + Number(t.tp).toFixed(2) + '</td>' +
+          '<td>' + Number(t.lots).toFixed(2) + '</td>' +
+          '<td>' +
+            '<select class="status-sel" onchange="updateOutcome(' + t.id + ', this.value)">' +
+              '<option value="OPEN"' + (t.outcome === "OPEN" ? " selected" : "") + '>OPEN</option>' +
+              '<option value="WIN"' + (t.outcome === "WIN" ? " selected" : "") + '>WIN (+' + t.pips + 'p)</option>' +
+              '<option value="LOSS"' + (t.outcome === "LOSS" ? " selected" : "") + '>LOSS (-' + t.slPips + 'p)</option>' +
+              '<option value="BE"' + (t.outcome === "BE" ? " selected" : "") + '>BREAKEVEN</option>' +
+            '</select>' +
+          '</td>' +
+          '<td style="display:flex;gap:6px;">' +
+            '<button class="btn-ghost" type="button" onclick="stampExitNow(' + t.id + ')">Exit Now</button>' +
+            '<button class="btn-ghost" type="button" onclick="deleteTrade(' + t.id + ')">Remove</button>' +
+          '</td>' +
+        '</tr>';
+      }).join("");
+    }
+
+    document.getElementById("spotPrice").addEventListener("input", function () {
+      manualOverrideUntil = Date.now() + 120000;
+      buildSignals();
+    });
+    document.getElementById("recalcBtn").addEventListener("click", buildSignals);
+    document.getElementById("fetchSpotBtn").addEventListener("click", function () {
+      manualOverrideUntil = 0;
+      fetchLiveSpot(true);
+    });
+    ["accountBal", "riskPct", "setupState"].forEach(function (id) {
+      document.getElementById(id).addEventListener("change", buildSignals);
+    });
+    document.getElementById("tfSelect").addEventListener("change", function (e) {
+      renderChart(e.target.value);
+      buildSignals();
+    });
+    document.getElementById("clearLogBtn").addEventListener("click", function () {
+      trades = [];
+      saveAndRenderLog();
+    });
+
+    document.getElementById("sessionLabel").textContent = getSession();
+    buildSignals();
+    saveAndRenderLog();
+    fetchLiveSpot(false);
+    renderChart("1");
+
+    setInterval(function () {
+      if (document.getElementById("autoPollToggle").checked) {
+        fetchLiveSpot(false);
+      }
+    }, 10000);
+  </script>
+</body>
+</html>

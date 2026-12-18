@@ -85,12 +85,12 @@
     .card-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
     .card-title { font-size: 15px; font-weight: 700; }
 
-    .chart-box { height: 420px; width: 100%; border-radius: 8px; overflow: hidden; }
+    .chart-box { height: 420px; width: 100%; border-radius: 8px; overflow: hidden; background: var(--panel-2); }
 
     .signals { display: flex; flex-direction: column; gap: 14px; }
     .signal-card {
       background: var(--panel-2); border: 1px solid var(--border);
-      border-radius: 10px; padding: 14px;
+      border-radius: 10px; padding: 14px; min-height: 112px;
     }
     .signal-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
     .tag { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 6px; text-transform: uppercase; }
@@ -173,7 +173,7 @@
         </select>
       </div>
       <div class="field" style="display:flex;align-items:flex-end;">
-        <button class="btn" id="recalcBtn" style="width:100%;">Update Desk</button>
+        <button class="btn" id="recalcBtn" type="button" style="width:100%;">Update Desk</button>
       </div>
     </div>
 
@@ -248,8 +248,9 @@
       document.getElementById("spotPrice").value = savedSpot.toFixed(2);
     }
 
-    function formatClockTime(dateObj = new Date()) {
-      return dateObj.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    function formatClockTime(dateObj) {
+      const d = dateObj || new Date();
+      return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
     }
 
     function getSession() {
@@ -260,4 +261,283 @@
       return "Asian Session (Watch Spreads)";
     }
 
-    function calcLotSize(riskDollars, sl
+    function calcLotSize(riskDollars, slPips) {
+      const raw = riskDollars / Math.max(slPips * 10, 1);
+      return Math.max(0.01, Math.min(5.0, Math.round(raw * 100) / 100));
+    }
+
+    function renderChart(intervalStr) {
+      document.getElementById("activeTfBadge").textContent = intervalStr === "5" ? "5M" : "1M";
+      const container = document.getElementById("tv_chart_container");
+      container.innerHTML = "";
+      if (window.TradingView && typeof window.TradingView.widget === "function") {
+        new TradingView.widget({
+          container_id: "tv_chart_container",
+          autosize: true,
+          symbol: "OANDA:XAUUSD",
+          interval: intervalStr,
+          timezone: "Asia/Kolkata",
+          theme: "dark",
+          style: "1",
+          locale: "en",
+          enable_publishing: false,
+          hide_side_toolbar: false,
+          allow_symbol_change: true
+        });
+      } else {
+        container.innerHTML = '<div style="padding:16px;color:#94a3b8;font-size:13px;">TradingView widget script did not load on this connection.</div>';
+      }
+    }
+
+    function setFeedMessage(text, isError) {
+      const el = document.getElementById("feedStatus");
+      const color = isError ? "var(--wait)" : "var(--gold)";
+      el.innerHTML = '<strong style="color:' + color + '">Spot Feed:</strong> ' + text;
+    }
+
+    function extractGoldPriceFromPayload(data) {
+      if (!data || typeof data !== "object") return null;
+      const candidates = [
+        data.price,
+        data.xau,
+        data.XAU,
+        data.gold,
+        data.spot,
+        data.rate,
+        data.rates && data.rates.XAU,
+        data.data && data.data.price
+      ];
+      for (let i = 0; i < candidates.length; i++) {
+        const num = Number(candidates[i]);
+        if (!Number.isNaN(num) && num > 100 && num < 20000) {
+          return +num.toFixed(2);
+        }
+      }
+      return null;
+    }
+
+    async function fetchLiveSpot(force) {
+      if (!force && Date.now() < manualOverrideUntil) return;
+
+      const endpoints = ["https://api.gold-api.com/price/XAU"];
+      setFeedMessage("Checking live XAUUSD spot endpoint...", false);
+
+      for (let i = 0; i < endpoints.length; i++) {
+        const controller = new AbortController();
+        const timer = setTimeout(function () { controller.abort(); }, 5000);
+        try {
+          const res = await fetch(endpoints[i], { method: "GET", cache: "no-store", signal: controller.signal });
+          clearTimeout(timer);
+          if (!res.ok) continue;
+          const json = await res.json();
+          const price = extractGoldPriceFromPayload(json);
+          if (price) {
+            document.getElementById("spotPrice").value = price.toFixed(2);
+            localStorage.setItem(LAST_SPOT_KEY, price.toFixed(2));
+            setFeedMessage("Live XAU updated to <strong>$" + price.toFixed(2) + "</strong> at " + formatClockTime() + ".", false);
+            buildSignals();
+            return;
+          }
+        } catch (_err) {
+          clearTimeout(timer);
+        }
+      }
+
+      const currentVal = parseFloat(document.getElementById("spotPrice").value) || 3690.00;
+      setFeedMessage(
+        "Live feed unreachable/blocked on this network — keeping manual/last spot (<strong>$" + currentVal.toFixed(2) + "</strong>). Edit the box anytime and click <strong>Update Desk</strong>.",
+        true
+      );
+    }
+
+    function renderWaitCard(elId, heading, tfLabel, riskDollars, riskPct) {
+      document.getElementById(elId).innerHTML =
+        '<div class="signal-top">' +
+          '<strong>' + heading + '</strong>' +
+          '<span class="tag tag-wait">WAIT / NO TRADE</span>' +
+        '</div>' +
+        '<div class="advice">' +
+          'No entry active on <strong>' + tfLabel + '</strong> until you see a liquidity sweep and confirmation candle on the chart. ' +
+          'Risk budget ready: <strong>$' + riskDollars.toFixed(2) + '</strong> (' + riskPct + '%).' +
+        '</div>';
+    }
+
+    function renderActiveCard(elId, sig, heading) {
+      const isBuy = sig.side === "BUY";
+      const tagClass = isBuy ? "tag-buy" : "tag-sell";
+      document.getElementById(elId).innerHTML =
+        '<div class="signal-top">' +
+          '<strong>' + heading + '</strong>' +
+          '<span class="tag ' + tagClass + '">' + sig.side + '</span>' +
+        '</div>' +
+        '<div class="levels">' +
+          '<div class="lvl"><span>Entry</span><strong>' + sig.entry.toFixed(2) + '</strong></div>' +
+          '<div class="lvl"><span>Stop Loss (' + sig.slPips + 'p)</span><strong>' + sig.sl.toFixed(2) + '</strong></div>' +
+          '<div class="lvl"><span>Target (+' + sig.pips + 'p)</span><strong>' + sig.tp.toFixed(2) + '</strong></div>' +
+        '</div>' +
+        '<div class="advice">' +
+          '<strong>Risk:</strong> $' + sig.riskDollars.toFixed(2) + ' (' + sig.riskPct + '%) · <strong>Size:</strong> ' + sig.lots.toFixed(2) + ' lots<br/>' +
+          sig.advice +
+        '</div>' +
+        '<div class="actions">' +
+          '<button class="btn" type="button" onclick="logTrade(\'' + sig.type.toLowerCase() + '\')">Log Trade</button>' +
+          '<button class="btn-ghost" type="button" onclick="copySignal(\'' + sig.type.toLowerCase() + '\', this)">Copy Signal</button>' +
+        '</div>';
+    }
+
+    function buildSignals() {
+      const spot = parseFloat(document.getElementById("spotPrice").value) || 3690;
+      const bal = parseFloat(document.getElementById("accountBal").value) || 2500;
+      const riskPct = parseFloat(document.getElementById("riskPct").value) || 1;
+      const tfLabel = document.getElementById("tfSelect").value === "5" ? "5M" : "1M";
+      const state = document.getElementById("setupState").value;
+      const riskDollars = +(bal * (riskPct / 100)).toFixed(2);
+      document.getElementById("riskAmtLabel").textContent = "$" + riskDollars.toFixed(2);
+      localStorage.setItem(LAST_SPOT_KEY, spot.toFixed(2));
+
+      if (state === "wait") {
+        currentSignals = {};
+        renderWaitCard("scalpCard", "Scalp Execution Gate", tfLabel, riskDollars, riskPct);
+        renderWaitCard("swingCard", "Swing Execution Gate", tfLabel, riskDollars, riskPct);
+        return;
+      }
+
+      const side = state === "sell" ? "SELL" : "BUY";
+      const isBuy = side === "BUY";
+
+      const scalpSlPips = 25;
+      const scalpTpPips = 55;
+      const scalpEntry = +(spot + (isBuy ? -0.4 : 0.4)).toFixed(2);
+      const scalpSl = +(scalpEntry + (isBuy ? -(scalpSlPips * 0.1) : (scalpSlPips * 0.1))).toFixed(2);
+      const scalpTp = +(scalpEntry + (isBuy ? (scalpTpPips * 0.1) : -(scalpTpPips * 0.1))).toFixed(2);
+      const scalpLots = calcLotSize(riskDollars, scalpSlPips);
+
+      const swingSlPips = 45;
+      const swingTpPips = 105;
+      const swingEntry = +(spot + (isBuy ? -1.2 : 1.2)).toFixed(2);
+      const swingSl = +(swingEntry + (isBuy ? -(swingSlPips * 0.1) : (swingSlPips * 0.1))).toFixed(2);
+      const swingTp = +(swingEntry + (isBuy ? (swingTpPips * 0.1) : -(swingTpPips * 0.1))).toFixed(2);
+      const swingLots = calcLotSize(riskDollars, swingSlPips);
+
+      currentSignals = {
+        scalp: {
+          type: "SCALP",
+          tf: tfLabel,
+          side: side,
+          entry: scalpEntry,
+          sl: scalpSl,
+          tp: scalpTp,
+          pips: scalpTpPips,
+          slPips: scalpSlPips,
+          lots: scalpLots,
+          riskDollars: riskDollars,
+          riskPct: riskPct,
+          advice: tfLabel + " sweep & confirmation marked. Manage partials and trail SL once momentum holds."
+        },
+        swing: {
+          type: "SWING",
+          tf: tfLabel,
+          side: side,
+          entry: swingEntry,
+          sl: swingSl,
+          tp: swingTp,
+          pips: swingTpPips,
+          slPips: swingSlPips,
+          lots: swingLots,
+          riskDollars: riskDollars,
+          riskPct: riskPct,
+          advice: tfLabel + " sweep aligned with higher-timeframe structure. Avoid holding full size into major USD news."
+        }
+      };
+
+      renderActiveCard("scalpCard", currentSignals.scalp, "Scalp Setup (" + scalpTpPips + " Pips Target · " + tfLabel + ")");
+      renderActiveCard("swingCard", currentSignals.swing, "Swing Setup (" + swingTpPips + " Pips Target · " + tfLabel + ")");
+    }
+
+    function copySignal(key, btn) {
+      const s = currentSignals[key];
+      if (!s) return;
+      const txt = "[XAUUSD DESK AI - " + s.type + " " + s.tf + "] " + s.side + " @ " + s.entry.toFixed(2) + " | SL: " + s.sl.toFixed(2) + " (" + s.slPips + "p) | TP: " + s.tp.toFixed(2) + " (+" + s.pips + "p) | Lot: " + s.lots.toFixed(2) + " | Risk: $" + s.riskDollars.toFixed(2) + " (" + s.riskPct + "%)";
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt);
+      }
+      const old = btn.textContent;
+      btn.textContent = "Copied!";
+      setTimeout(function () { btn.textContent = old; }, 1200);
+    }
+
+    function logTrade(key) {
+      const s = currentSignals[key];
+      if (!s) return;
+      trades.unshift({
+        id: Date.now(),
+        type: s.type,
+        tf: s.tf,
+        side: s.side,
+        enteredAt: formatClockTime(),
+        exitedAt: "—",
+        entry: s.entry,
+        sl: s.sl,
+        tp: s.tp,
+        pips: s.pips,
+        slPips: s.slPips,
+        lots: s.lots,
+        outcome: "OPEN"
+      });
+      saveAndRenderLog();
+    }
+
+    function updateOutcome(id, val) {
+      const exitStamp = val === "OPEN" ? "—" : formatClockTime();
+      trades = trades.map(function (t) {
+        if (t.id !== id) return t;
+        const nextExit = val === "OPEN" ? "—" : (t.exitedAt && t.exitedAt !== "—" ? t.exitedAt : exitStamp);
+        return Object.assign({}, t, { outcome: val, exitedAt: nextExit });
+      });
+      saveAndRenderLog();
+    }
+
+    function stampExitNow(id) {
+      const nowStr = formatClockTime();
+      trades = trades.map(function (t) {
+        return t.id === id ? Object.assign({}, t, { exitedAt: nowStr }) : t;
+      });
+      saveAndRenderLog();
+    }
+
+    function deleteTrade(id) {
+      trades = trades.filter(function (t) { return t.id !== id; });
+      saveAndRenderLog();
+    }
+
+    function saveAndRenderLog() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(trades));
+      const closed = trades.filter(function (t) { return t.outcome === "WIN" || t.outcome === "LOSS"; });
+      const wins = closed.filter(function (t) { return t.outcome === "WIN"; }).length;
+      const winRate = closed.length ? ((wins / closed.length) * 100).toFixed(1) + "%" : "—";
+      const netPips = trades.reduce(function (acc, t) {
+        if (t.outcome === "WIN") return acc + t.pips;
+        if (t.outcome === "LOSS") return acc - t.slPips;
+        return acc;
+      }, 0);
+
+      document.getElementById("statsRow").innerHTML =
+        '<div class="stat"><span>Total Logged</span><strong>' + trades.length + '</strong></div>' +
+        '<div class="stat"><span>Win Rate</span><strong>' + winRate + '</strong></div>' +
+        '<div class="stat"><span>Closed Net Pips</span><strong>' + (netPips >= 0 ? "+" + netPips : netPips) + '</strong></div>';
+
+      const tbody = document.getElementById("logBody");
+      if (!trades.length) {
+        tbody.innerHTML = '<tr><td colspan="11" style="color:var(--muted);text-align:center;">No manual trades logged yet. Confirm a sweep on the chart, set state to BUY or SELL, and click Log Trade.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = trades.map(function (t) {
+        const tagClass = t.side === "BUY" ? "tag-buy" : "tag-sell";
+        return '<tr>' +
+          '<td>' + t.type + '</td>' +
+          '<td>' + (t.tf || "1M") + '</td>' +
+          '<td><span class="tag ' + tagClass + '">' + t.side + '</span></td>' +
+          '<td class="time-chip">' + (t.enteredAt || "—") + '</td>' +
+          '<td class="time-chip">' + (t.exitedAt || "—") + '</td>' +
+          '
